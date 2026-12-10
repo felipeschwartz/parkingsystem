@@ -1,6 +1,5 @@
 package com.github.felipeschwartz.parkingsystem.model.entity;
 
-import com.github.felipeschwartz.parkingsystem.model.converter.VehicleTypeConverter;
 import com.github.felipeschwartz.parkingsystem.model.enums.VehicleType;
 import jakarta.persistence.*;
 
@@ -19,8 +18,8 @@ public class HourlyRate implements Serializable {
     private Long id;
 
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "vehicle_type", nullable = false, length = 20)
-    @Convert(converter = VehicleTypeConverter.class)
     private VehicleType vehicleType;
 
     @Column(name = "rate_per_hour",  nullable = false,  length = 6)
