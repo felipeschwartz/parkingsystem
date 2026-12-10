@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/payment/v1")
@@ -76,5 +77,11 @@ public class PaymentController implements PaymentControllerDocs {
     @Override
     public EntityModel<PaymentDTO> pay(@PathVariable Long id, @RequestBody @Valid PayRequestDTO request) {
         return assembler.toModel(service.pay(id, request));
+    }
+
+    @GetMapping(value = "/contract/{contractId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Override
+    public List<EntityModel<PaymentDTO>> findByContract(@PathVariable Long contractId) {
+        return service.findByContract(contractId).stream().map(assembler::toModel).toList();
     }
 }

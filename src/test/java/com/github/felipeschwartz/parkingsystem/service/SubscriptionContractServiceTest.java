@@ -8,11 +8,13 @@ import com.github.felipeschwartz.parkingsystem.mapper.CycleAvoidingMappingContex
 import com.github.felipeschwartz.parkingsystem.mapper.SubscriptionContractMapper;
 import com.github.felipeschwartz.parkingsystem.model.dto.SubscriptionContractDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.*;
+import com.github.felipeschwartz.parkingsystem.model.enums.PaymentStatus;
 import com.github.felipeschwartz.parkingsystem.model.enums.SubscripionStatus;
 import com.github.felipeschwartz.parkingsystem.repository.*;
 import com.github.felipeschwartz.parkingsystem.service.exceptions.ObjectNotFoundException;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -28,8 +30,11 @@ class SubscriptionContractServiceTest {
     private final PlanRepository planRepository = mock(PlanRepository.class);
     private final VehicleRepository vehicleRepository = mock(VehicleRepository.class);
     private final UserRepository userRepository = mock(UserRepository.class);
+    private final PaymentRepository paymentRepository = mock(PaymentRepository.class);
+    private final SubscriptionPricing pricing = mock(SubscriptionPricing.class);
     private final SubscriptionContractService service = new SubscriptionContractService(repository, mapper,
-            mock(CycleAvoidingMappingContext.class), planRepository, vehicleRepository, userRepository);
+            mock(CycleAvoidingMappingContext.class), planRepository, vehicleRepository, userRepository,
+            paymentRepository, pricing);
 
     private SubscriptionContractDTO dto(Long id) {
         return TestDtos.subscriptionContract(id);
@@ -87,6 +92,7 @@ class SubscriptionContractServiceTest {
         when(vehicleRepository.findById(2L)).thenReturn(Optional.of(vehicle));
         when(userRepository.findById(3L)).thenReturn(Optional.of(user));
         when(mapper.toEntity(request)).thenReturn(entity);
+        when(pricing.quote(any(), any(), any(), any())).thenReturn(new BigDecimal("100.00"));
         when(repository.save(entity)).thenReturn(entity);
         when(mapper.toDTO(eq(entity), any(CycleAvoidingMappingContext.class))).thenReturn(dto(9L));
 
@@ -109,6 +115,7 @@ class SubscriptionContractServiceTest {
         when(vehicleRepository.findById(2L)).thenReturn(Optional.of(new Vehicle()));
         when(userRepository.findById(3L)).thenReturn(Optional.of(new UserIndividual()));
         when(mapper.toEntity(request)).thenReturn(entity);
+        when(pricing.quote(any(), any(), any(), any())).thenReturn(new BigDecimal("100.00"));
         when(repository.save(entity)).thenReturn(entity);
         when(mapper.toDTO(eq(entity), any(CycleAvoidingMappingContext.class))).thenReturn(dto(9L));
 
@@ -211,16 +218,148 @@ class SubscriptionContractServiceTest {
     }
 
     @Test
-    void renewShouldExtendTheEndDate() {
-        LocalDate newEnd = LocalDate.now().plusMonths(3);
+    void createShouldLeaveTheContractPendingPaymentAndChargeThePlanPrice() {
+        SubscriptionContract entity = new SubscriptionContract();
+        SubscriptionContractDTO request = createRequest(LocalDate.now(), LocalDate.now().plusMonths(1));
+        when(planRepository.findById(1L)).thenReturn(Optional.of(new Plan(1L, "Gold")));
+        when(vehicleRepository.findById(2L)).thenReturn(Optional.of(new Vehicle()));
+        when(userRepository.findById(3L)).thenReturn(Optional.of(new UserIndividual()));
+        when(mapper.toEntity(request)).thenReturn(entity);
+        when(pricing.quote(any(), any(), any(), any())).thenReturn(new BigDecimal("100.00"));
+        when(repository.save(entity)).thenReturn(entity);
+        when(mapper.toDTO(eq(entity), any(CycleAvoidingMappingContext.class))).thenReturn(dto(9L));
+
+        service.create(request);
+
+        assertEquals(SubscripionStatus.PENDING_PAYMENT, entity.getStatus());
+        verify(paymentRepository).save(argThat(p -> p.getSubscriptionContract() == entity
+                && p.getRenewalEndDate() == null
+                && p.getPaymentStatus() == PaymentStatus.PENDING
+                && p.getAmount().compareTo(new BigDecimal("100.00")) == 0));
+    }
+
+    @Test
+    void createShouldActivateTheContractRightAwayWhenThePlanIsFree() {
+        SubscriptionContract entity = new SubscriptionContract();
+        SubscriptionContractDTO request = createRequest(LocalDate.now(), LocalDate.now().plusMonths(1));
+        when(planRepository.findById(1L)).thenReturn(Optional.of(new Plan(1L, "Free")));
+        when(vehicleRepository.findById(2L)).thenReturn(Optional.of(new Vehicle()));
+        when(userRepository.findById(3L)).thenReturn(Optional.of(new UserIndividual()));
+        when(mapper.toEntity(request)).thenReturn(entity);
+        when(pricing.quote(any(), any(), any(), any())).thenReturn(new BigDecimal("0.00"));
+        when(repository.save(entity)).thenReturn(entity);
+        when(mapper.toDTO(eq(entity), any(CycleAvoidingMappingContext.class))).thenReturn(dto(9L));
+
+        service.create(request);
+
+        assertEquals(SubscripionStatus.ACTIVE, entity.getStatus());
+        verify(paymentRepository).save(argThat(p -> p.getPaymentStatus() == PaymentStatus.PAID));
+    }
+
+    @Test
+    void createShouldNotSaveAnythingWhenThereIsNoRateToPriceIt() {
+        SubscriptionContractDTO request = createRequest(LocalDate.now(), LocalDate.now().plusMonths(1));
+        when(planRepository.findById(1L)).thenReturn(Optional.of(new Plan(1L, "Gold")));
+        when(vehicleRepository.findById(2L)).thenReturn(Optional.of(new Vehicle()));
+        when(userRepository.findById(3L)).thenReturn(Optional.of(new UserIndividual()));
+        when(mapper.toEntity(request)).thenReturn(new SubscriptionContract());
+        when(pricing.quote(any(), any(), any(), any())).thenThrow(new IllegalStateException("No active rate"));
+
+        assertThrows(IllegalStateException.class, () -> service.create(request));
+        verify(repository, never()).save(any());
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void updateShouldNotActivateAContractThatIsStillPendingPayment() {
         SubscriptionContract entity = activeContract(LocalDate.now().plusMonths(1));
+        entity.setStatus(SubscripionStatus.PENDING_PAYMENT);
+        SubscriptionContractDTO input = dto(4L);
+        when(repository.findById(4L)).thenReturn(Optional.of(entity));
+        doAnswer(inv -> {
+            entity.setStatus(SubscripionStatus.ACTIVE);
+            return null;
+        }).when(mapper).updateSubscriptionContractFromDto(input, entity);
+        when(mapper.toDTO(eq(entity), any(CycleAvoidingMappingContext.class))).thenReturn(dto(4L));
+
+        service.update(input);
+
+        assertEquals(SubscripionStatus.PENDING_PAYMENT, entity.getStatus());
+    }
+
+    @Test
+    void updateShouldNotMoveAnActiveContractBackToPendingPayment() {
+        SubscriptionContract entity = activeContract(LocalDate.now().plusMonths(1));
+        SubscriptionContractDTO input = dto(4L);
+        when(repository.findById(4L)).thenReturn(Optional.of(entity));
+        doAnswer(inv -> {
+            entity.setStatus(SubscripionStatus.PENDING_PAYMENT);
+            return null;
+        }).when(mapper).updateSubscriptionContractFromDto(input, entity);
+        when(mapper.toDTO(eq(entity), any(CycleAvoidingMappingContext.class))).thenReturn(dto(4L));
+
+        service.update(input);
+
+        assertEquals(SubscripionStatus.ACTIVE, entity.getStatus());
+    }
+
+    @Test
+    void renewShouldChargeTheExtraPeriodAndKeepTheEndDateUntilPaid() {
+        LocalDate oldEnd = LocalDate.now().plusMonths(1);
+        LocalDate newEnd = LocalDate.now().plusMonths(3);
+        SubscriptionContract entity = activeContract(oldEnd);
+        entity.setPlan(new Plan(1L, "Gold"));
+        entity.setVehicle(new Vehicle());
         SubscriptionContractDTO input = TestDtos.subscriptionContract(null, null, null, null, newEnd);
         when(repository.findById(4L)).thenReturn(Optional.of(entity));
+        when(pricing.quote(any(), any(), eq(oldEnd), eq(newEnd))).thenReturn(new BigDecimal("50.00"));
+        when(mapper.toDTO(eq(entity), any(CycleAvoidingMappingContext.class))).thenReturn(dto(4L));
+
+        service.renew(4L, input);
+
+        assertEquals(oldEnd, entity.getEndDate());
+        verify(paymentRepository).save(argThat(p -> p.getSubscriptionContract() == entity
+                && newEnd.equals(p.getRenewalEndDate())
+                && p.getPaymentStatus() == PaymentStatus.PENDING));
+    }
+
+    @Test
+    void renewShouldExtendRightAwayWhenTheExtraPeriodIsFree() {
+        LocalDate newEnd = LocalDate.now().plusMonths(3);
+        SubscriptionContract entity = activeContract(LocalDate.now().plusMonths(1));
+        entity.setPlan(new Plan(1L, "Gold"));
+        entity.setVehicle(new Vehicle());
+        SubscriptionContractDTO input = TestDtos.subscriptionContract(null, null, null, null, newEnd);
+        when(repository.findById(4L)).thenReturn(Optional.of(entity));
+        when(pricing.quote(any(), any(), any(), any())).thenReturn(new BigDecimal("0.00"));
         when(mapper.toDTO(eq(entity), any(CycleAvoidingMappingContext.class))).thenReturn(dto(4L));
 
         service.renew(4L, input);
 
         assertEquals(newEnd, entity.getEndDate());
+    }
+
+    @Test
+    void renewShouldRejectASecondPendingRenewal() {
+        SubscriptionContract entity = activeContract(LocalDate.now().plusMonths(1));
+        SubscriptionContractDTO input = TestDtos.subscriptionContract(null, null, null, null, LocalDate.now().plusMonths(3));
+        when(repository.findById(4L)).thenReturn(Optional.of(entity));
+        when(paymentRepository.existsBySubscriptionContractIdAndPaymentStatusAndRenewalEndDateIsNotNull(any(), eq(PaymentStatus.PENDING)))
+                .thenReturn(true);
+
+        assertThrows(IllegalStateException.class, () -> service.renew(4L, input));
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void renewShouldRejectAContractThatIsNotActive() {
+        SubscriptionContract entity = activeContract(LocalDate.now().plusMonths(1));
+        entity.setStatus(SubscripionStatus.PENDING_PAYMENT);
+        SubscriptionContractDTO input = TestDtos.subscriptionContract(null, null, null, null, LocalDate.now().plusMonths(3));
+        when(repository.findById(4L)).thenReturn(Optional.of(entity));
+
+        assertThrows(IllegalStateException.class, () -> service.renew(4L, input));
+        verify(paymentRepository, never()).save(any());
     }
 
     @Test
