@@ -45,6 +45,12 @@ public class Payment {
     @Column
     private String reference;
 
+    @Column(name = "refund_date")
+    private LocalDateTime refundDate;
+
+    @Column(name = "refund_reason", length = 255)
+    private String refundReason;
+
     @Column(name = "created_date")
     @CreationTimestamp
     private LocalDateTime createdAt;
@@ -171,6 +177,22 @@ public class Payment {
 
     public void setReference(String reference) {
         this.reference = reference;
+    }
+
+    public LocalDateTime getRefundDate() {
+        return refundDate;
+    }
+
+    public void setRefundDate(LocalDateTime refundDate) {
+        this.refundDate = refundDate;
+    }
+
+    public String getRefundReason() {
+        return refundReason;
+    }
+
+    public void setRefundReason(String refundReason) {
+        this.refundReason = refundReason;
     }
 
     public LocalDateTime getCreatedAt() {

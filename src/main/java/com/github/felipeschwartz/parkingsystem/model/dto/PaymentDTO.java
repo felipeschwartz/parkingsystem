@@ -17,6 +17,8 @@ public record PaymentDTO(
         PaymentMethod paymentMethod,
         PaymentStatus paymentStatus,
         String reference,
+        LocalDateTime refundDate,
+        String refundReason,
         LocalDateTime createdDate,
         LocalDateTime updatedDate
 ) implements Serializable {

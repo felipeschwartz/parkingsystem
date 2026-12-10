@@ -16,12 +16,16 @@ public interface PaymentMapper {
     @Mapping(target = "parkingSession", ignore = true)
     @Mapping(target = "subscriptionContract", ignore = true)
     @Mapping(target = "renewalEndDate", ignore = true)
+    @Mapping(target = "refundDate", ignore = true)
+    @Mapping(target = "refundReason", ignore = true)
     Payment toEntity(PaymentDTO dto);
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "parkingSession", ignore = true)
     @Mapping(target = "subscriptionContract", ignore = true)
     @Mapping(target = "renewalEndDate", ignore = true)
+    @Mapping(target = "refundDate", ignore = true)
+    @Mapping(target = "refundReason", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     void updateEntityFromDTO(PaymentDTO dto, @MappingTarget Payment entity);
 }
