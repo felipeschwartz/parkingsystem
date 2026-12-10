@@ -1,21 +1,23 @@
 package com.github.felipeschwartz.parkingsystem.service;
 
 import com.github.felipeschwartz.parkingsystem.mapper.PaymentMapper;
+import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSession;
 import com.github.felipeschwartz.parkingsystem.model.entity.Payment;
+import com.github.felipeschwartz.parkingsystem.model.enums.PaymentMethod;
+import com.github.felipeschwartz.parkingsystem.model.enums.PaymentStatus;
 import com.github.felipeschwartz.parkingsystem.model.enums.SessionStatus;
 import com.github.felipeschwartz.parkingsystem.repository.ParkingSessionRepository;
 import com.github.felipeschwartz.parkingsystem.repository.PaymentRepository;
 import com.github.felipeschwartz.parkingsystem.service.exceptions.ObjectNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.stream.Collectors;
 
 import static com.github.felipeschwartz.parkingsystem.model.enums.PaymentStatus.PAID;
 
@@ -34,11 +36,10 @@ public class PaymentService {
     }
 
     @Transactional(readOnly = true)
-    public List<PaymentDTO> findAll() {
+    public Page<PaymentDTO> findAll(Integer page, Integer pageSize) {
         logger.info("Finding all Payments!");
-        List<PaymentDTO> paymentDTOS = paymentRepository.findAll().stream()
-                .map(mapper::toDTO)
-                .collect(Collectors.toList());
+        Page<PaymentDTO> paymentDTOS = paymentRepository.findAll(PageRequests.of(page, pageSize))
+                .map(mapper::toDTO);
         return paymentDTOS;
     }
 
@@ -54,30 +55,82 @@ public class PaymentService {
     @Transactional
     public PaymentDTO create(PaymentDTO paymentDTO) {
         logger.info("Creating Payment!");
-        Payment payment = mapper.toEntity(paymentDTO);
-        payment.setCreatedAt(LocalDateTime.now());
-        payment.setUpdatedAt(LocalDateTime.now());
-        PaymentDTO paymentDTOCreated = mapper.toDTO(paymentRepository.save(payment));
-        return paymentDTOCreated;
+        if (paymentDTO.parkingSession() == null || paymentDTO.parkingSession().id() == null) {
+            throw new IllegalArgumentException("parkingSession.id is required to create a payment.");
+        }
+        Long sessionId = paymentDTO.parkingSession().id();
+        ParkingSession session = parkingSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ObjectNotFoundException("ParkingSession", sessionId));
+        if (session.getStatus() != SessionStatus.CLOSED) {
+            throw new IllegalStateException("Payments can only be created for CLOSED sessions.");
+        }
+        if (session.getPayment() != null) {
+            throw new IllegalStateException("ParkingSession " + sessionId + " already has a payment.");
+        }
+        if (session.getAmountCharged() == null) {
+            throw new IllegalStateException("ParkingSession " + sessionId + " has no amount charged.");
+        }
+
+        // The amount always comes from the session; whatever the client sent is ignored.
+        Payment payment = Payment.forSession(session, session.getAmountCharged());
+        payment.setReference(paymentDTO.reference());
+        return mapper.toDTO(paymentRepository.save(payment));
+    }
+
+    @Transactional
+    public PaymentDTO pay(Long id, PayRequestDTO request) {
+        logger.info("Paying Payment with id: {}", id);
+        Payment payment = findEntity(id);
+        markPaid(payment, request.paymentMethod());
+        if (request.reference() != null) {
+            payment.setReference(request.reference());
+        }
+        return mapper.toDTO(paymentRepository.save(payment));
     }
 
     @Transactional
     public PaymentDTO update(PaymentDTO updated) {
         logger.info("Updating Payment with id: {}", updated.id());
-        Payment entity = paymentRepository.findById(updated.id())
-                .orElseThrow(() -> new ObjectNotFoundException("Payment", updated.id()));
-        mapper.updateEntityFromDTO(updated, entity);
-        entity.setUpdatedAt(LocalDateTime.now());
+        Payment entity = findEntity(updated.id());
 
-        if (entity.getParkingSession() != null && entity.getPaymentStatus() == PAID) {
-            ParkingSession parkingSession = entity.getParkingSession();
-            parkingSession.setStatus(SessionStatus.CLOSED);
-            parkingSession.setExitTime(LocalDateTime.now());
-            parkingSessionRepository.save(parkingSession);
-            logger.info("ParkingSession {} status updated to CLOSED due to payment.", parkingSession.getId());
+        // Amount and parking session are not editable: they are fixed when the session is closed.
+        PaymentStatus requested = updated.paymentStatus();
+        if (requested != null && requested != entity.getPaymentStatus()) {
+            if (requested == PAID) {
+                markPaid(entity, updated.paymentMethod() != null ? updated.paymentMethod() : entity.getPaymentMethod());
+            } else {
+                transition(entity, requested);
+            }
+        } else if (updated.paymentMethod() != null) {
+            entity.setPaymentMethod(updated.paymentMethod());
         }
-        PaymentDTO paymentDTOUpdated = mapper.toDTO(paymentRepository.save(entity));
-        return paymentDTOUpdated;
+        if (updated.reference() != null) {
+            entity.setReference(updated.reference());
+        }
+        entity.setUpdatedAt(LocalDateTime.now());
+        return mapper.toDTO(paymentRepository.save(entity));
+    }
+
+    private Payment findEntity(Long id) {
+        return paymentRepository.findById(id)
+                .orElseThrow(() -> new ObjectNotFoundException("Payment", id));
+    }
+
+    private void markPaid(Payment payment, PaymentMethod method) {
+        if (method == null) {
+            throw new IllegalArgumentException("paymentMethod is required to mark a payment as PAID.");
+        }
+        transition(payment, PAID);
+        payment.setPaymentMethod(method);
+        payment.setPaymentDate(LocalDateTime.now());
+    }
+
+    private void transition(Payment payment, PaymentStatus next) {
+        PaymentStatus current = payment.getPaymentStatus();
+        if (current == null || !current.canTransitionTo(next)) {
+            throw new IllegalStateException("Cannot change payment status from " + current + " to " + next + ".");
+        }
+        payment.setPaymentStatus(next);
     }
 
 }

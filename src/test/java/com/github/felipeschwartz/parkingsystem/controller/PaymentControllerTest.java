@@ -1,7 +1,9 @@
 package com.github.felipeschwartz.parkingsystem.controller;
 
+import org.springframework.data.domain.PageImpl;
 import com.github.felipeschwartz.parkingsystem.TestDtos;
 import com.github.felipeschwartz.parkingsystem.controller.assembler.PaymentModelAssembler;
+import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import com.github.felipeschwartz.parkingsystem.service.PaymentService;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -24,11 +27,11 @@ class PaymentControllerTest {
 
     @Test
     void findAllShouldReturnThePayments() throws Exception {
-        when(service.findAll()).thenReturn(List.of(payment));
+        when(service.findAll(0, 10)).thenReturn(new PageImpl<>(List.of(payment)));
 
         mvc.perform(get("/api/payment/v1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(1));
+                .andExpect(jsonPath("$.data[0].id").value(1));
     }
 
     @Test
@@ -54,6 +57,16 @@ class PaymentControllerTest {
         when(service.update(any(PaymentDTO.class))).thenReturn(payment);
 
         mvc.perform(put("/api/payment/v1/1").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1));
+    }
+
+    @Test
+    void payShouldReturnThePaidPayment() throws Exception {
+        when(service.pay(eq(1L), any(PayRequestDTO.class))).thenReturn(payment);
+
+        mvc.perform(post("/api/payment/v1/1/pay").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentMethod\":\"PIX\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1));
     }
