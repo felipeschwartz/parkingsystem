@@ -148,15 +148,19 @@ public class PlanRate implements Serializable {
         this.updatedAt = updatedAt;
     }
 
+    // A rate that has not been saved yet has no id, so it is only equal to itself. Comparing null ids made every
+    // unsaved rate equal to every other one, and a Set<PlanRate> (Plan.rates) silently kept only the first.
+    // The hash is constant so it does not change when the id is assigned on save.
     @Override
     public boolean equals(Object o) {
+        if (this == o) return true;
         if (!(o instanceof PlanRate planRate)) return false;
-        return Objects.equals(getId(), planRate.getId());
+        return getId() != null && Objects.equals(getId(), planRate.getId());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hashCode(getId());
+        return PlanRate.class.hashCode();
     }
 
     public BigDecimal calculatePrice() {
