@@ -4,6 +4,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import com.github.felipeschwartz.parkingsystem.model.dto.PagedResponse;
 import org.springframework.hateoas.EntityModel;
 import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.RefundRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -129,6 +130,25 @@ public interface PaymentControllerDocs {
             }
     )
     EntityModel<PaymentDTO> pay(@PathVariable Long id, @RequestBody @Valid PayRequestDTO request);
+
+    @Operation(
+            summary = "Refunds a paid payment",
+            description = "Marks a PAID payment as REFUNDED, recording the refund date and the given reason. Any other status returns 409. Refunding the initial payment of a subscription contract cancels the contract.",
+            tags = {"Payment"},
+            responses = {
+                    @ApiResponse(
+                            description = "Success",
+                            responseCode = "200",
+                            content = @Content(schema = @Schema(implementation = PaymentDTO.class))
+                    ),
+                    @ApiResponse(description = "Bad Request", responseCode = "400", content = @Content),
+                    @ApiResponse(description = "Unauthorized", responseCode = "401", content = @Content),
+                    @ApiResponse(description = "Not found", responseCode = "404", content = @Content),
+                    @ApiResponse(description = "Payment is not PAID", responseCode = "409", content = @Content),
+                    @ApiResponse(description = "Internal Server Error", responseCode = "500", content = @Content)
+            }
+    )
+    EntityModel<PaymentDTO> refund(@PathVariable Long id, @RequestBody @Valid RefundRequestDTO request);
 
     @Operation(
             summary = "Finds the payments of a subscription contract",

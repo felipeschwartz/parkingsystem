@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import com.github.felipeschwartz.parkingsystem.TestDtos;
 import com.github.felipeschwartz.parkingsystem.mapper.PaymentMapper;
 import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.RefundRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.ParkingSessionSummaryDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSession;
@@ -80,7 +81,7 @@ class PaymentServiceTest {
         ParkingSessionSummaryDTO summary = new ParkingSessionSummaryDTO(
                 sessionId, null, null, null, null, null, null, null, null, null, null, null);
         return new PaymentDTO(null, summary, null, null, new BigDecimal("999.00"), null, null, PaymentStatus.PAID,
-                "REF-1", null, null);
+                "REF-1", null, null, null, null);
     }
 
     private Payment pendingPayment() {
@@ -202,7 +203,7 @@ class PaymentServiceTest {
         Payment payment = pendingPayment();
         stubFind(payment);
         PaymentDTO input = new PaymentDTO(3L, null, null, null, new BigDecimal("1.00"), null, PaymentMethod.CASH,
-                null, "NEW-REF", null, null);
+                null, "NEW-REF", null, null, null, null);
 
         service.update(input);
 
@@ -215,7 +216,7 @@ class PaymentServiceTest {
     void updateToPaidShouldRequireAPaymentMethod() {
         Payment payment = pendingPayment();
         when(paymentRepository.findById(3L)).thenReturn(Optional.of(payment));
-        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.PAID, null, null, null);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.PAID, null, null, null, null, null);
 
         assertThrows(IllegalArgumentException.class, () -> service.update(input));
         assertEquals(PaymentStatus.PENDING, payment.getPaymentStatus());
@@ -226,7 +227,7 @@ class PaymentServiceTest {
         Payment payment = pendingPayment();
         payment.setPaymentStatus(PaymentStatus.CANCELLED);
         when(paymentRepository.findById(3L)).thenReturn(Optional.of(payment));
-        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.PENDING, null, null, null);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.PENDING, null, null, null, null, null);
 
         assertThrows(IllegalStateException.class, () -> service.update(input));
         verify(paymentRepository, never()).save(any());
@@ -237,7 +238,7 @@ class PaymentServiceTest {
         Payment payment = pendingPayment();
         payment.setPaymentStatus(PaymentStatus.PAID);
         stubFind(payment);
-        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.REFUNDED, null, null, null);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.REFUNDED, null, null, null, null, null);
 
         service.update(input);
 
@@ -251,7 +252,7 @@ class PaymentServiceTest {
         payment.setParkingSession(session);
         stubFind(payment);
         PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, PaymentMethod.CASH, PaymentStatus.PAID,
-                null, null, null);
+                null, null, null, null, null);
 
         service.update(input);
 
@@ -313,7 +314,7 @@ class PaymentServiceTest {
         SubscriptionContract contract = contract(SubscripionStatus.PENDING_PAYMENT, LocalDate.of(2027, 1, 31));
         Payment payment = contractPayment(contract, null);
         stubFind(payment);
-        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.CANCELLED, null, null, null);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.CANCELLED, null, null, null, null, null);
 
         service.update(input);
 
@@ -326,7 +327,7 @@ class PaymentServiceTest {
         Payment payment = contractPayment(contract, null);
         payment.setPaymentStatus(PaymentStatus.PAID);
         stubFind(payment);
-        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.REFUNDED, null, null, null);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.REFUNDED, null, null, null, null, null);
 
         service.update(input);
 
@@ -338,7 +339,7 @@ class PaymentServiceTest {
         SubscriptionContract contract = contract(SubscripionStatus.ACTIVE, LocalDate.of(2027, 1, 31));
         Payment payment = contractPayment(contract, LocalDate.of(2027, 4, 30));
         stubFind(payment);
-        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.CANCELLED, null, null, null);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.CANCELLED, null, null, null, null, null);
 
         service.update(input);
 
@@ -353,5 +354,58 @@ class PaymentServiceTest {
         when(mapper.toDTO(payment)).thenReturn(dto(1L));
 
         assertEquals(1, service.findByContract(7L).size());
+    }
+
+    @Test
+    void refundShouldMarkAPaidPaymentAsRefundedWithDateAndReason() {
+        Payment payment = pendingPayment();
+        payment.setPaymentStatus(PaymentStatus.PAID);
+        stubFind(payment);
+
+        service.refund(3L, new RefundRequestDTO("  charged twice  "));
+
+        assertEquals(PaymentStatus.REFUNDED, payment.getPaymentStatus());
+        assertEquals("charged twice", payment.getRefundReason());
+        assertNotNull(payment.getRefundDate());
+    }
+
+    @Test
+    void refundShouldRejectAPaymentThatIsNotPaid() {
+        Payment payment = pendingPayment();
+        stubFind(payment);
+
+        assertThrows(IllegalStateException.class, () -> service.refund(3L, new RefundRequestDTO("x")));
+
+        assertEquals(PaymentStatus.PENDING, payment.getPaymentStatus());
+        assertNull(payment.getRefundDate());
+        assertNull(payment.getRefundReason());
+    }
+
+    @Test
+    void refundShouldRejectARefundedPayment() {
+        Payment payment = pendingPayment();
+        payment.setPaymentStatus(PaymentStatus.REFUNDED);
+        stubFind(payment);
+
+        assertThrows(IllegalStateException.class, () -> service.refund(3L, new RefundRequestDTO("again")));
+    }
+
+    @Test
+    void refundShouldFailWhenThePaymentIsMissing() {
+        when(paymentRepository.findById(3L)).thenReturn(Optional.empty());
+
+        assertThrows(ObjectNotFoundException.class, () -> service.refund(3L, new RefundRequestDTO("x")));
+    }
+
+    @Test
+    void refundingTheInitialPaymentShouldCancelTheContract() {
+        SubscriptionContract contract = contract(SubscripionStatus.ACTIVE, LocalDate.now().plusMonths(3));
+        Payment payment = contractPayment(contract, null);
+        payment.setPaymentStatus(PaymentStatus.PAID);
+        stubFind(payment);
+
+        service.refund(3L, new RefundRequestDTO("customer gave up"));
+
+        assertEquals(SubscripionStatus.CANCELLED, contract.getStatus());
     }
 }

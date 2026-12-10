@@ -5,6 +5,7 @@ import com.github.felipeschwartz.parkingsystem.controller.assembler.PaymentModel
 import org.springframework.hateoas.EntityModel;
 import com.github.felipeschwartz.parkingsystem.controller.docs.PaymentControllerDocs;
 import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.RefundRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.Payment;
 import com.github.felipeschwartz.parkingsystem.service.PaymentService;
@@ -77,6 +78,16 @@ public class PaymentController implements PaymentControllerDocs {
     @Override
     public EntityModel<PaymentDTO> pay(@PathVariable Long id, @RequestBody @Valid PayRequestDTO request) {
         return assembler.toModel(service.pay(id, request));
+    }
+
+    @PostMapping(
+            value = "/{id}/refund",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    @Override
+    public EntityModel<PaymentDTO> refund(@PathVariable Long id, @RequestBody @Valid RefundRequestDTO request) {
+        return assembler.toModel(service.refund(id, request));
     }
 
     @GetMapping(value = "/contract/{contractId}", produces = MediaType.APPLICATION_JSON_VALUE)
