@@ -20,6 +20,7 @@ public class PaymentModelAssembler implements RepresentationModelAssembler<Payme
                 linkTo(methodOn(PaymentController.class).create(dto)).withRel("create").withType("POST"),
                 linkTo(methodOn(PaymentController.class).update(dto)).withRel("update").withType("PUT"),
                 linkTo(methodOn(PaymentController.class).pay(dto.id(), null)).withRel("pay").withType("POST"),
-                linkTo(methodOn(PaymentController.class).refund(dto.id(), null)).withRel("refund").withType("POST"));
+                linkTo(methodOn(PaymentController.class).refund(dto.id(), null)).withRel("refund").withType("POST"),
+                linkTo(PaymentController.class).slash(dto.id()).slash("pix").withRel("pix").withType("POST"));
     }
 }

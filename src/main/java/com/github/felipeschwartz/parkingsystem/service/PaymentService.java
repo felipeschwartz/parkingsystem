@@ -3,6 +3,7 @@ package com.github.felipeschwartz.parkingsystem.service;
 import com.github.felipeschwartz.parkingsystem.mapper.PaymentMapper;
 import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.PixChargeDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.RefundRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSession;
 import com.github.felipeschwartz.parkingsystem.model.entity.Payment;
@@ -14,12 +15,17 @@ import com.github.felipeschwartz.parkingsystem.model.enums.SubscripionStatus;
 import com.github.felipeschwartz.parkingsystem.repository.ParkingSessionRepository;
 import com.github.felipeschwartz.parkingsystem.repository.PaymentRepository;
 import com.github.felipeschwartz.parkingsystem.service.exceptions.ObjectNotFoundException;
+import com.github.felipeschwartz.parkingsystem.service.gateway.GatewayCharge;
+import com.github.felipeschwartz.parkingsystem.service.gateway.PaymentGateway;
+import com.github.felipeschwartz.parkingsystem.service.gateway.PixChargeRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -32,11 +38,17 @@ public class PaymentService {
     private final PaymentRepository paymentRepository;
     private final PaymentMapper mapper;
     private final ParkingSessionRepository parkingSessionRepository;
+    private final PaymentGateway paymentGateway;
+    private final Duration pixTtl;
 
-    public PaymentService(PaymentRepository paymentRepository, PaymentMapper mapper, ParkingSessionRepository parkingSessionRepository) {
+    public PaymentService(PaymentRepository paymentRepository, PaymentMapper mapper,
+                          ParkingSessionRepository parkingSessionRepository, PaymentGateway paymentGateway,
+                          @Value("${payment.pix.ttl-minutes:30}") long pixTtlMinutes) {
         this.paymentRepository = paymentRepository;
         this.mapper = mapper;
         this.parkingSessionRepository = parkingSessionRepository;
+        this.paymentGateway = paymentGateway;
+        this.pixTtl = Duration.ofMinutes(pixTtlMinutes);
     }
 
     @Transactional(readOnly = true)
@@ -98,6 +110,49 @@ public class PaymentService {
             payment.setReference(request.reference());
         }
         return mapper.toDTO(paymentRepository.save(payment));
+    }
+
+    /**
+     * Creates (or returns, when it already exists) the Pix charge of a PENDING payment and stores the provider's id
+     * in {@code reference}. The payment stays PENDING until the provider confirms it.
+     */
+    @Transactional
+    public PixChargeDTO createPixCharge(Long id) {
+        logger.info("Creating Pix charge for Payment with id: {}", id);
+        Payment payment = findEntity(id);
+        if (payment.getPaymentStatus() != PaymentStatus.PENDING) {
+            throw new IllegalStateException("Only PENDING payments can be charged; payment " + id + " is "
+                    + payment.getPaymentStatus() + ".");
+        }
+        GatewayCharge charge = paymentGateway.createPixCharge(new PixChargeRequest(
+                "payment-" + id,
+                String.valueOf(id),
+                payment.getAmount(),
+                describe(payment),
+                payerEmail(payment),
+                pixTtl));
+        payment.setReference(charge.externalId());
+        paymentRepository.save(payment);
+        return new PixChargeDTO(id, charge.externalId(), charge.status(), charge.pixCopyPaste(),
+                charge.pixQrCodeBase64(), charge.expiresAt());
+    }
+
+    private String describe(Payment payment) {
+        if (payment.getSubscriptionContract() != null) {
+            return "Parking subscription " + payment.getSubscriptionContract().getId();
+        }
+        return "Parking session " + (payment.getParkingSession() != null ? payment.getParkingSession().getId() : "");
+    }
+
+    private String payerEmail(Payment payment) {
+        if (payment.getSubscriptionContract() != null && payment.getSubscriptionContract().getUser() != null) {
+            return payment.getSubscriptionContract().getUser().getEmail();
+        }
+        ParkingSession session = payment.getParkingSession();
+        if (session != null && session.getVehicle() != null && session.getVehicle().getUser() != null) {
+            return session.getVehicle().getUser().getEmail();
+        }
+        return null;
     }
 
     @Transactional

@@ -5,6 +5,7 @@ import com.github.felipeschwartz.parkingsystem.controller.assembler.PaymentModel
 import org.springframework.hateoas.EntityModel;
 import com.github.felipeschwartz.parkingsystem.controller.docs.PaymentControllerDocs;
 import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.PixChargeDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.RefundRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.Payment;
@@ -78,6 +79,12 @@ public class PaymentController implements PaymentControllerDocs {
     @Override
     public EntityModel<PaymentDTO> pay(@PathVariable Long id, @RequestBody @Valid PayRequestDTO request) {
         return assembler.toModel(service.pay(id, request));
+    }
+
+    @PostMapping(value = "/{id}/pix", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Override
+    public PixChargeDTO createPixCharge(@PathVariable Long id) {
+        return service.createPixCharge(id);
     }
 
     @PostMapping(

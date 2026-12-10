@@ -4,6 +4,7 @@ import org.springframework.data.domain.PageImpl;
 import com.github.felipeschwartz.parkingsystem.TestDtos;
 import com.github.felipeschwartz.parkingsystem.controller.assembler.PaymentModelAssembler;
 import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.PixChargeDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.RefundRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import com.github.felipeschwartz.parkingsystem.service.PaymentService;
@@ -70,6 +71,19 @@ class PaymentControllerTest {
                         .content("{\"paymentMethod\":\"PIX\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1));
+    }
+
+    @Test
+    void pixShouldReturnTheChargeData() throws Exception {
+        when(service.createPixCharge(1L)).thenReturn(new PixChargeDTO(1L, "ext-1",
+                com.github.felipeschwartz.parkingsystem.service.gateway.ChargeStatus.PENDING, "code", "qr", null));
+
+        mvc.perform(post("/api/payment/v1/1/pix"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentId").value(1))
+                .andExpect(jsonPath("$.externalId").value("ext-1"))
+                .andExpect(jsonPath("$.pixCopyPaste").value("code"))
+                .andExpect(jsonPath("$.status").value("PENDING"));
     }
 
     @Test

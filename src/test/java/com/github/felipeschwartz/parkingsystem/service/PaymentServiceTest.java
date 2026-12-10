@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import com.github.felipeschwartz.parkingsystem.TestDtos;
 import com.github.felipeschwartz.parkingsystem.mapper.PaymentMapper;
 import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.PixChargeDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.RefundRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.ParkingSessionSummaryDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
@@ -19,6 +20,8 @@ import com.github.felipeschwartz.parkingsystem.model.enums.SubscripionStatus;
 import com.github.felipeschwartz.parkingsystem.repository.ParkingSessionRepository;
 import com.github.felipeschwartz.parkingsystem.repository.PaymentRepository;
 import com.github.felipeschwartz.parkingsystem.service.exceptions.ObjectNotFoundException;
+import com.github.felipeschwartz.parkingsystem.service.gateway.ChargeStatus;
+import com.github.felipeschwartz.parkingsystem.service.gateway.FakePaymentGateway;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -35,7 +38,8 @@ class PaymentServiceTest {
     private final PaymentRepository paymentRepository = mock(PaymentRepository.class);
     private final PaymentMapper mapper = mock(PaymentMapper.class);
     private final ParkingSessionRepository sessionRepository = mock(ParkingSessionRepository.class);
-    private final PaymentService service = new PaymentService(paymentRepository, mapper, sessionRepository);
+    private final FakePaymentGateway gateway = new FakePaymentGateway("secret");
+    private final PaymentService service = new PaymentService(paymentRepository, mapper, sessionRepository, gateway, 30);
 
     private PaymentDTO dto(Long id) {
         return TestDtos.payment(id);
@@ -407,5 +411,63 @@ class PaymentServiceTest {
         service.refund(3L, new RefundRequestDTO("customer gave up"));
 
         assertEquals(SubscripionStatus.CANCELLED, contract.getStatus());
+    }
+
+    @Test
+    void createPixChargeShouldStoreTheExternalIdAndKeepThePaymentPending() {
+        Payment payment = pendingPayment();
+        stubFind(payment);
+
+        PixChargeDTO charge = service.createPixCharge(3L);
+
+        assertEquals(3L, charge.paymentId());
+        assertEquals(ChargeStatus.PENDING, charge.status());
+        assertNotNull(charge.pixCopyPaste());
+        assertNotNull(charge.pixQrCodeBase64());
+        assertEquals(charge.externalId(), payment.getReference());
+        assertEquals(PaymentStatus.PENDING, payment.getPaymentStatus());
+        verify(paymentRepository).save(payment);
+    }
+
+    @Test
+    void createPixChargeShouldReturnTheSameChargeWhenCalledAgain() {
+        stubFind(pendingPayment());
+
+        PixChargeDTO first = service.createPixCharge(3L);
+        PixChargeDTO again = service.createPixCharge(3L);
+
+        assertEquals(first.externalId(), again.externalId());
+        assertEquals(first.pixCopyPaste(), again.pixCopyPaste());
+    }
+
+    @Test
+    void createPixChargeShouldRejectAPaymentThatIsNotPending() {
+        for (PaymentStatus status : new PaymentStatus[]{PaymentStatus.PAID, PaymentStatus.FAILED,
+                PaymentStatus.CANCELLED, PaymentStatus.REFUNDED}) {
+            Payment payment = pendingPayment();
+            payment.setPaymentStatus(status);
+            stubFind(payment);
+
+            assertThrows(IllegalStateException.class, () -> service.createPixCharge(3L), status.name());
+            assertNull(payment.getReference());
+        }
+    }
+
+    @Test
+    void createPixChargeShouldFailWhenThePaymentIsMissing() {
+        when(paymentRepository.findById(3L)).thenReturn(Optional.empty());
+
+        assertThrows(ObjectNotFoundException.class, () -> service.createPixCharge(3L));
+    }
+
+    @Test
+    void createPixChargeShouldWorkForAContractPayment() {
+        SubscriptionContract contract = contract(SubscripionStatus.PENDING_PAYMENT, LocalDate.now().plusMonths(3));
+        Payment payment = contractPayment(contract, null);
+        stubFind(payment);
+
+        PixChargeDTO charge = service.createPixCharge(3L);
+
+        assertEquals(charge.externalId(), payment.getReference());
     }
 }

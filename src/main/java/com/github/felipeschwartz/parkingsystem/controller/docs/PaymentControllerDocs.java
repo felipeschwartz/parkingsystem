@@ -4,6 +4,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import com.github.felipeschwartz.parkingsystem.model.dto.PagedResponse;
 import org.springframework.hateoas.EntityModel;
 import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.PixChargeDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.RefundRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -130,6 +131,24 @@ public interface PaymentControllerDocs {
             }
     )
     EntityModel<PaymentDTO> pay(@PathVariable Long id, @RequestBody @Valid PayRequestDTO request);
+
+    @Operation(
+            summary = "Creates the Pix charge of a pending payment",
+            description = "Asks the payment provider for a Pix charge and returns the copy-and-paste code and QR code to show the payer. The provider's id is stored in the payment's reference. Calling it again returns the same charge. The payment stays PENDING until the provider confirms it. Any other status returns 409.",
+            tags = {"Payment"},
+            responses = {
+                    @ApiResponse(
+                            description = "Success",
+                            responseCode = "200",
+                            content = @Content(schema = @Schema(implementation = PixChargeDTO.class))
+                    ),
+                    @ApiResponse(description = "Unauthorized", responseCode = "401", content = @Content),
+                    @ApiResponse(description = "Not found", responseCode = "404", content = @Content),
+                    @ApiResponse(description = "Payment is not PENDING", responseCode = "409", content = @Content),
+                    @ApiResponse(description = "Internal Server Error", responseCode = "500", content = @Content)
+            }
+    )
+    PixChargeDTO createPixCharge(@PathVariable Long id);
 
     @Operation(
             summary = "Refunds a paid payment",
