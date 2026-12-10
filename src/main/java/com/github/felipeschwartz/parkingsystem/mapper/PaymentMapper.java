@@ -9,13 +9,19 @@ import org.mapstruct.*;
 )
 public interface PaymentMapper {
 
+    @Mapping(target = "subscriptionContractId", source = "subscriptionContract.id")
     PaymentDTO toDTO(Payment entity);
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "parkingSession", ignore = true)
+    @Mapping(target = "subscriptionContract", ignore = true)
+    @Mapping(target = "renewalEndDate", ignore = true)
     Payment toEntity(PaymentDTO dto);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "parkingSession", ignore = true)
+    @Mapping(target = "subscriptionContract", ignore = true)
+    @Mapping(target = "renewalEndDate", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     void updateEntityFromDTO(PaymentDTO dto, @MappingTarget Payment entity);
 }

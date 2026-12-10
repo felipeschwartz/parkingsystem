@@ -5,9 +5,11 @@ import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSession;
 import com.github.felipeschwartz.parkingsystem.model.entity.Payment;
+import com.github.felipeschwartz.parkingsystem.model.entity.SubscriptionContract;
 import com.github.felipeschwartz.parkingsystem.model.enums.PaymentMethod;
 import com.github.felipeschwartz.parkingsystem.model.enums.PaymentStatus;
 import com.github.felipeschwartz.parkingsystem.model.enums.SessionStatus;
+import com.github.felipeschwartz.parkingsystem.model.enums.SubscripionStatus;
 import com.github.felipeschwartz.parkingsystem.repository.ParkingSessionRepository;
 import com.github.felipeschwartz.parkingsystem.repository.PaymentRepository;
 import com.github.felipeschwartz.parkingsystem.service.exceptions.ObjectNotFoundException;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static com.github.felipeschwartz.parkingsystem.model.enums.PaymentStatus.PAID;
 
@@ -50,6 +53,14 @@ public class PaymentService {
                 .orElseThrow(() -> new ObjectNotFoundException("Payment", id));
         PaymentDTO paymentDTO = mapper.toDTO(payment);
         return paymentDTO;
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentDTO> findByContract(Long contractId) {
+        logger.info("Finding Payments of Subscription contract {}", contractId);
+        return paymentRepository.findBySubscriptionContractIdOrderByIdDesc(contractId).stream()
+                .map(mapper::toDTO)
+                .toList();
     }
 
     @Transactional
@@ -131,6 +142,35 @@ public class PaymentService {
             throw new IllegalStateException("Cannot change payment status from " + current + " to " + next + ".");
         }
         payment.setPaymentStatus(next);
+        syncContract(payment, next);
+    }
+
+    /**
+     * Keeps the subscription contract in step with its payment: PAID activates a new contract (or applies the
+     * renewal end date); cancelling or refunding the initial payment cancels the contract.
+     */
+    private void syncContract(Payment payment, PaymentStatus next) {
+        SubscriptionContract contract = payment.getSubscriptionContract();
+        if (contract == null) {
+            return;
+        }
+        boolean initialCharge = payment.getRenewalEndDate() == null;
+        if (next == PAID) {
+            if (contract.getStatus() == SubscripionStatus.PENDING_PAYMENT) {
+                contract.setStatus(SubscripionStatus.ACTIVE);
+            } else if (contract.getStatus() != SubscripionStatus.ACTIVE) {
+                throw new IllegalStateException("Subscription contract " + contract.getId() + " is "
+                        + contract.getStatus() + "; its payment cannot be settled.");
+            }
+            if (!initialCharge && (contract.getEndDate() == null || payment.getRenewalEndDate().isAfter(contract.getEndDate()))) {
+                contract.setEndDate(payment.getRenewalEndDate());
+            }
+            contract.setUpdatedAt(LocalDateTime.now());
+        } else if (initialCharge && (next == PaymentStatus.CANCELLED || next == PaymentStatus.REFUNDED)
+                && (contract.getStatus() == SubscripionStatus.PENDING_PAYMENT || contract.getStatus() == SubscripionStatus.ACTIVE)) {
+            contract.setStatus(SubscripionStatus.CANCELLED);
+            contract.setUpdatedAt(LocalDateTime.now());
+        }
     }
 
 }

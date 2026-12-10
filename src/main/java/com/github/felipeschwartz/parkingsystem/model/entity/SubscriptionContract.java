@@ -168,7 +168,8 @@ public class SubscriptionContract implements Serializable {
         return afterStart && beforeEnd;
     }
 
-    public void renew(LocalDate newEndDate) {
+    /** Checks that the contract can be extended to newEndDate, without changing anything. */
+    public void validateRenewal(LocalDate newEndDate) {
         if (status != SubscripionStatus.ACTIVE) {
             throw new IllegalStateException("Só é possível renovar contrato ACTIVE.");
         }
@@ -190,7 +191,10 @@ public class SubscriptionContract implements Serializable {
         if (!newEndDate.isAfter(this.endDate)) {
             throw new IllegalArgumentException("newEndDate deve ser após o endDate atual.");
         }
+    }
 
+    public void renew(LocalDate newEndDate) {
+        validateRenewal(newEndDate);
         this.endDate = newEndDate;
     }
 

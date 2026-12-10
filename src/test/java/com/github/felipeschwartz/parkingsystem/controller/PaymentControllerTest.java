@@ -70,4 +70,13 @@ class PaymentControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1));
     }
+
+    @Test
+    void findByContractShouldListThePayments() throws Exception {
+        when(service.findByContract(7L)).thenReturn(List.of(payment));
+
+        mvc.perform(get("/api/payment/v1/contract/7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(1));
+    }
 }

@@ -63,6 +63,19 @@ public class PlanRate implements Serializable {
         this.active = active;
     }
 
+    /** Total for {@code months} months at this rate: monthlyPrice x months, minus the discount percent. */
+    public BigDecimal priceFor(int months) {
+        if (monthlyPrice == null) {
+            throw new IllegalStateException("monthlyPrice cannot be null");
+        }
+        if (months < 1) {
+            throw new IllegalArgumentException("months must be at least 1");
+        }
+        BigDecimal discount = (discountPercent == null) ? BigDecimal.ZERO : discountPercent;
+        BigDecimal factor = BigDecimal.ONE.subtract(discount.divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP));
+        return monthlyPrice.multiply(BigDecimal.valueOf(months)).multiply(factor).setScale(2, RoundingMode.HALF_UP);
+    }
+
     public Long getId() {
         return id;
     }

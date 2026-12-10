@@ -63,7 +63,7 @@ public interface SubscriptionContractControllerDocs {
     
     @Operation(
             summary = "Creates a new subscription contract",
-            description = "Creates a new subscription contract with the provided details.",
+            description = "Creates a new subscription contract with the provided details. The contract starts as PENDING_PAYMENT and a payment is generated from the plan rate (endDate is required to price it); it becomes ACTIVE when that payment is paid. Find the payment with GET /api/payment/v1/contract/{contractId}.",
             tags = {"Subscription Contract"},
             requestBody = @RequestBody(
                     description = "SubscriptionContract details for creation",
@@ -115,7 +115,7 @@ public interface SubscriptionContractControllerDocs {
 
     @Operation(
             summary = "Renew an existing subscription contract",
-            description = "Renew an existing subscription contract identified by their ID.",
+            description = "Renew an existing subscription contract identified by their ID. A renewal payment is generated for the extra period; the new endDate only takes effect once it is paid. Only one renewal payment can be pending at a time.",
             tags = {"Subscription Contract"},
             requestBody = @RequestBody(
                     description = "Updated subscription contract details",

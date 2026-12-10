@@ -10,15 +10,18 @@ import com.github.felipeschwartz.parkingsystem.model.dto.ParkingSessionSummaryDT
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSession;
 import com.github.felipeschwartz.parkingsystem.model.entity.Payment;
+import com.github.felipeschwartz.parkingsystem.model.entity.SubscriptionContract;
 import com.github.felipeschwartz.parkingsystem.model.enums.PaymentMethod;
 import com.github.felipeschwartz.parkingsystem.model.enums.PaymentStatus;
 import com.github.felipeschwartz.parkingsystem.model.enums.SessionStatus;
+import com.github.felipeschwartz.parkingsystem.model.enums.SubscripionStatus;
 import com.github.felipeschwartz.parkingsystem.repository.ParkingSessionRepository;
 import com.github.felipeschwartz.parkingsystem.repository.PaymentRepository;
 import com.github.felipeschwartz.parkingsystem.service.exceptions.ObjectNotFoundException;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -76,7 +79,7 @@ class PaymentServiceTest {
     private PaymentDTO createRequest(Long sessionId) {
         ParkingSessionSummaryDTO summary = new ParkingSessionSummaryDTO(
                 sessionId, null, null, null, null, null, null, null, null, null, null, null);
-        return new PaymentDTO(null, summary, new BigDecimal("999.00"), null, null, PaymentStatus.PAID,
+        return new PaymentDTO(null, summary, null, null, new BigDecimal("999.00"), null, null, PaymentStatus.PAID,
                 "REF-1", null, null);
     }
 
@@ -198,7 +201,7 @@ class PaymentServiceTest {
     void updateShouldNeverChangeTheAmount() {
         Payment payment = pendingPayment();
         stubFind(payment);
-        PaymentDTO input = new PaymentDTO(3L, null, new BigDecimal("1.00"), null, PaymentMethod.CASH,
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, new BigDecimal("1.00"), null, PaymentMethod.CASH,
                 null, "NEW-REF", null, null);
 
         service.update(input);
@@ -212,7 +215,7 @@ class PaymentServiceTest {
     void updateToPaidShouldRequireAPaymentMethod() {
         Payment payment = pendingPayment();
         when(paymentRepository.findById(3L)).thenReturn(Optional.of(payment));
-        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, PaymentStatus.PAID, null, null, null);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.PAID, null, null, null);
 
         assertThrows(IllegalArgumentException.class, () -> service.update(input));
         assertEquals(PaymentStatus.PENDING, payment.getPaymentStatus());
@@ -223,7 +226,7 @@ class PaymentServiceTest {
         Payment payment = pendingPayment();
         payment.setPaymentStatus(PaymentStatus.CANCELLED);
         when(paymentRepository.findById(3L)).thenReturn(Optional.of(payment));
-        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, PaymentStatus.PENDING, null, null, null);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.PENDING, null, null, null);
 
         assertThrows(IllegalStateException.class, () -> service.update(input));
         verify(paymentRepository, never()).save(any());
@@ -234,7 +237,7 @@ class PaymentServiceTest {
         Payment payment = pendingPayment();
         payment.setPaymentStatus(PaymentStatus.PAID);
         stubFind(payment);
-        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, PaymentStatus.REFUNDED, null, null, null);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.REFUNDED, null, null, null);
 
         service.update(input);
 
@@ -247,12 +250,108 @@ class PaymentServiceTest {
         Payment payment = pendingPayment();
         payment.setParkingSession(session);
         stubFind(payment);
-        PaymentDTO input = new PaymentDTO(3L, null, null, null, PaymentMethod.CASH, PaymentStatus.PAID,
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, PaymentMethod.CASH, PaymentStatus.PAID,
                 null, null, null);
 
         service.update(input);
 
         verify(sessionRepository, never()).save(any());
         assertNull(session.getExitTime());
+    }
+
+    private SubscriptionContract contract(SubscripionStatus status, LocalDate endDate) {
+        SubscriptionContract contract = new SubscriptionContract();
+        contract.setId(7L);
+        contract.setStatus(status);
+        contract.setEndDate(endDate);
+        return contract;
+    }
+
+    private Payment contractPayment(SubscriptionContract contract, LocalDate renewalEndDate) {
+        Payment payment = pendingPayment();
+        payment.setSubscriptionContract(contract);
+        payment.setRenewalEndDate(renewalEndDate);
+        return payment;
+    }
+
+    @Test
+    void payingTheInitialChargeShouldActivateThePendingContract() {
+        SubscriptionContract contract = contract(SubscripionStatus.PENDING_PAYMENT, LocalDate.of(2027, 1, 31));
+        Payment payment = contractPayment(contract, null);
+        stubFind(payment);
+
+        service.pay(3L, new PayRequestDTO(PaymentMethod.PIX, null));
+
+        assertEquals(SubscripionStatus.ACTIVE, contract.getStatus());
+        assertEquals(LocalDate.of(2027, 1, 31), contract.getEndDate());
+    }
+
+    @Test
+    void payingARenewalShouldApplyTheNewEndDate() {
+        SubscriptionContract contract = contract(SubscripionStatus.ACTIVE, LocalDate.of(2027, 1, 31));
+        Payment payment = contractPayment(contract, LocalDate.of(2027, 4, 30));
+        stubFind(payment);
+
+        service.pay(3L, new PayRequestDTO(PaymentMethod.CASH, null));
+
+        assertEquals(SubscripionStatus.ACTIVE, contract.getStatus());
+        assertEquals(LocalDate.of(2027, 4, 30), contract.getEndDate());
+    }
+
+    @Test
+    void payingShouldFailWhenTheContractWasCancelled() {
+        SubscriptionContract contract = contract(SubscripionStatus.CANCELLED, LocalDate.of(2027, 1, 31));
+        Payment payment = contractPayment(contract, null);
+        when(paymentRepository.findById(3L)).thenReturn(Optional.of(payment));
+
+        assertThrows(IllegalStateException.class, () -> service.pay(3L, new PayRequestDTO(PaymentMethod.PIX, null)));
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void cancellingTheInitialChargeShouldCancelThePendingContract() {
+        SubscriptionContract contract = contract(SubscripionStatus.PENDING_PAYMENT, LocalDate.of(2027, 1, 31));
+        Payment payment = contractPayment(contract, null);
+        stubFind(payment);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.CANCELLED, null, null, null);
+
+        service.update(input);
+
+        assertEquals(SubscripionStatus.CANCELLED, contract.getStatus());
+    }
+
+    @Test
+    void refundingTheInitialChargeShouldCancelTheContract() {
+        SubscriptionContract contract = contract(SubscripionStatus.ACTIVE, LocalDate.of(2027, 1, 31));
+        Payment payment = contractPayment(contract, null);
+        payment.setPaymentStatus(PaymentStatus.PAID);
+        stubFind(payment);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.REFUNDED, null, null, null);
+
+        service.update(input);
+
+        assertEquals(SubscripionStatus.CANCELLED, contract.getStatus());
+    }
+
+    @Test
+    void cancellingARenewalShouldLeaveTheContractAlone() {
+        SubscriptionContract contract = contract(SubscripionStatus.ACTIVE, LocalDate.of(2027, 1, 31));
+        Payment payment = contractPayment(contract, LocalDate.of(2027, 4, 30));
+        stubFind(payment);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, null, null, PaymentStatus.CANCELLED, null, null, null);
+
+        service.update(input);
+
+        assertEquals(SubscripionStatus.ACTIVE, contract.getStatus());
+        assertEquals(LocalDate.of(2027, 1, 31), contract.getEndDate());
+    }
+
+    @Test
+    void findByContractShouldMapThePaymentsOfTheContract() {
+        Payment payment = new Payment();
+        when(paymentRepository.findBySubscriptionContractIdOrderByIdDesc(7L)).thenReturn(List.of(payment));
+        when(mapper.toDTO(payment)).thenReturn(dto(1L));
+
+        assertEquals(1, service.findByContract(7L).size());
     }
 }

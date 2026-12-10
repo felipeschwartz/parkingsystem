@@ -7,6 +7,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
@@ -19,6 +20,13 @@ public class Payment {
     @OneToOne
     @JoinColumn(name = "parking_session_id")
     private ParkingSession parkingSession;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "subscription_contract_id")
+    private SubscriptionContract subscriptionContract;
+
+    @Column(name = "renewal_end_date")
+    private LocalDate renewalEndDate;
 
     @Column
     private BigDecimal amount;
@@ -67,14 +75,30 @@ public class Payment {
     public static Payment forSession(ParkingSession session, BigDecimal amount) {
         Payment payment = new Payment();
         payment.setParkingSession(session);
-        payment.setAmount(amount);
-        if (amount.signum() == 0) {
-            payment.setPaymentStatus(PaymentStatus.PAID);
-            payment.setPaymentDate(LocalDateTime.now());
-        } else {
-            payment.setPaymentStatus(PaymentStatus.PENDING);
-        }
+        payment.applyInitialStatus(amount);
         return payment;
+    }
+
+    /**
+     * Builds the payment owed for a subscription contract. renewalEndDate is null for the initial charge and the
+     * new end date for a renewal. Zero amounts are born PAID, as in {@link #forSession}.
+     */
+    public static Payment forContract(SubscriptionContract contract, BigDecimal amount, LocalDate renewalEndDate) {
+        Payment payment = new Payment();
+        payment.setSubscriptionContract(contract);
+        payment.setRenewalEndDate(renewalEndDate);
+        payment.applyInitialStatus(amount);
+        return payment;
+    }
+
+    private void applyInitialStatus(BigDecimal amount) {
+        this.amount = amount;
+        if (amount.signum() == 0) {
+            this.paymentStatus = PaymentStatus.PAID;
+            this.paymentDate = LocalDateTime.now();
+        } else {
+            this.paymentStatus = PaymentStatus.PENDING;
+        }
     }
 
     public Long getId() {
@@ -91,6 +115,22 @@ public class Payment {
 
     public void setParkingSession(ParkingSession parkingSession) {
         this.parkingSession = parkingSession;
+    }
+
+    public SubscriptionContract getSubscriptionContract() {
+        return subscriptionContract;
+    }
+
+    public void setSubscriptionContract(SubscriptionContract subscriptionContract) {
+        this.subscriptionContract = subscriptionContract;
+    }
+
+    public LocalDate getRenewalEndDate() {
+        return renewalEndDate;
+    }
+
+    public void setRenewalEndDate(LocalDate renewalEndDate) {
+        this.renewalEndDate = renewalEndDate;
     }
 
     public BigDecimal getAmount() {
