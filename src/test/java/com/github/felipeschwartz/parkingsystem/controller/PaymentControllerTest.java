@@ -4,6 +4,7 @@ import org.springframework.data.domain.PageImpl;
 import com.github.felipeschwartz.parkingsystem.TestDtos;
 import com.github.felipeschwartz.parkingsystem.controller.assembler.PaymentModelAssembler;
 import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.RefundRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import com.github.felipeschwartz.parkingsystem.service.PaymentService;
 import org.junit.jupiter.api.Test;
@@ -69,6 +70,17 @@ class PaymentControllerTest {
                         .content("{\"paymentMethod\":\"PIX\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1));
+    }
+
+    @Test
+    void refundShouldReturnTheRefundedPayment() throws Exception {
+        when(service.refund(eq(1L), any(RefundRequestDTO.class))).thenReturn(payment);
+
+        mvc.perform(post("/api/payment/v1/1/refund").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"charged twice\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1));
+        verify(service).refund(eq(1L), eq(new RefundRequestDTO("charged twice")));
     }
 
     @Test

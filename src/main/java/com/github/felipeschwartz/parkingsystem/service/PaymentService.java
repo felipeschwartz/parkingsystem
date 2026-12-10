@@ -3,6 +3,7 @@ package com.github.felipeschwartz.parkingsystem.service;
 import com.github.felipeschwartz.parkingsystem.mapper.PaymentMapper;
 import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.RefundRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSession;
 import com.github.felipeschwartz.parkingsystem.model.entity.Payment;
 import com.github.felipeschwartz.parkingsystem.model.entity.SubscriptionContract;
@@ -100,6 +101,15 @@ public class PaymentService {
     }
 
     @Transactional
+    public PaymentDTO refund(Long id, RefundRequestDTO request) {
+        logger.info("Refunding Payment with id: {}", id);
+        Payment payment = findEntity(id);
+        transition(payment, PaymentStatus.REFUNDED);
+        payment.setRefundReason(request.reason().trim());
+        return mapper.toDTO(paymentRepository.save(payment));
+    }
+
+    @Transactional
     public PaymentDTO update(PaymentDTO updated) {
         logger.info("Updating Payment with id: {}", updated.id());
         Payment entity = findEntity(updated.id());
@@ -142,6 +152,9 @@ public class PaymentService {
             throw new IllegalStateException("Cannot change payment status from " + current + " to " + next + ".");
         }
         payment.setPaymentStatus(next);
+        if (next == PaymentStatus.REFUNDED) {
+            payment.setRefundDate(LocalDateTime.now());
+        }
         syncContract(payment, next);
     }
 
