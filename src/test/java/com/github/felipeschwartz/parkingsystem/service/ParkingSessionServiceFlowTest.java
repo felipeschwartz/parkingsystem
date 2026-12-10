@@ -11,6 +11,7 @@ import com.github.felipeschwartz.parkingsystem.model.entity.HourlyRate;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSession;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSpace;
 import com.github.felipeschwartz.parkingsystem.model.entity.Vehicle;
+import com.github.felipeschwartz.parkingsystem.model.enums.PaymentStatus;
 import com.github.felipeschwartz.parkingsystem.model.enums.SessionStatus;
 import com.github.felipeschwartz.parkingsystem.model.enums.SpaceStatus;
 import com.github.felipeschwartz.parkingsystem.model.enums.SubscripionStatus;
@@ -139,6 +140,10 @@ class ParkingSessionServiceFlowTest {
 
         assertEquals(SessionStatus.CLOSED, session.getStatus());
         assertEquals(new BigDecimal("20.00"), session.getAmountCharged());
+        assertNotNull(session.getPayment());
+        assertEquals(PaymentStatus.PENDING, session.getPayment().getPaymentStatus());
+        assertEquals(new BigDecimal("20.00"), session.getPayment().getAmount());
+        assertSame(session, session.getPayment().getParkingSession());
         assertEquals(SpaceStatus.AVAILABLE, space.getStatus());
         verify(spaceRepository).save(space);
     }
@@ -171,6 +176,7 @@ class ParkingSessionServiceFlowTest {
         service.closeSession(10L, entry.plusHours(3));
 
         assertEquals(new BigDecimal("0.00"), session.getAmountCharged());
+        assertEquals(PaymentStatus.PAID, session.getPayment().getPaymentStatus());
         verifyNoInteractions(hourlyRateRepository);
     }
 

@@ -56,10 +56,10 @@ class ModelAssemblersTest {
     }
 
     @Test
-    void paymentShouldNotExposeDelete() {
+    void paymentShouldExposePayAndNotDelete() {
         EntityModel<?> model = new PaymentModelAssembler().toModel(TestDtos.payment(1L));
 
-        assertEquals(List.of("self", "findAll", "create", "update"), rels(model));
+        assertEquals(List.of("self", "findAll", "create", "update", "pay"), rels(model));
     }
 
     @Test

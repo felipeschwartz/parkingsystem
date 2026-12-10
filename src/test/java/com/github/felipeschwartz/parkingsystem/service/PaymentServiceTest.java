@@ -5,9 +5,12 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Page;
 import com.github.felipeschwartz.parkingsystem.TestDtos;
 import com.github.felipeschwartz.parkingsystem.mapper.PaymentMapper;
+import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
+import com.github.felipeschwartz.parkingsystem.model.dto.ParkingSessionSummaryDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSession;
 import com.github.felipeschwartz.parkingsystem.model.entity.Payment;
+import com.github.felipeschwartz.parkingsystem.model.enums.PaymentMethod;
 import com.github.felipeschwartz.parkingsystem.model.enums.PaymentStatus;
 import com.github.felipeschwartz.parkingsystem.model.enums.SessionStatus;
 import com.github.felipeschwartz.parkingsystem.repository.ParkingSessionRepository;
@@ -15,6 +18,7 @@ import com.github.felipeschwartz.parkingsystem.repository.PaymentRepository;
 import com.github.felipeschwartz.parkingsystem.service.exceptions.ObjectNotFoundException;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -62,18 +66,124 @@ class PaymentServiceTest {
         assertEquals("Payment not found by ID: 1", e.getMessage());
     }
 
+    private ParkingSession closedSession(String amount) {
+        ParkingSession session = new ParkingSession();
+        session.setStatus(SessionStatus.CLOSED);
+        session.setAmountCharged(new BigDecimal(amount));
+        return session;
+    }
+
+    private PaymentDTO createRequest(Long sessionId) {
+        ParkingSessionSummaryDTO summary = new ParkingSessionSummaryDTO(
+                sessionId, null, null, null, null, null, null, null, null, null, null, null);
+        return new PaymentDTO(null, summary, new BigDecimal("999.00"), null, null, PaymentStatus.PAID,
+                "REF-1", null, null);
+    }
+
+    private Payment pendingPayment() {
+        Payment payment = new Payment();
+        payment.setAmount(new BigDecimal("20.00"));
+        payment.setPaymentStatus(PaymentStatus.PENDING);
+        return payment;
+    }
+
+    private void stubFind(Payment payment) {
+        when(paymentRepository.findById(3L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.save(payment)).thenReturn(payment);
+        when(mapper.toDTO(payment)).thenReturn(dto(3L));
+    }
+
     @Test
-    void createShouldStampTimestampsAndSave() {
-        Payment entity = new Payment();
-        PaymentDTO input = dto(null);
-        when(mapper.toEntity(input)).thenReturn(entity);
-        when(paymentRepository.save(entity)).thenReturn(entity);
-        when(mapper.toDTO(entity)).thenReturn(dto(2L));
+    void createShouldUseTheSessionAmountAndStartPending() {
+        ParkingSession session = closedSession("20.00");
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(i -> i.getArgument(0));
+        when(mapper.toDTO(any(Payment.class))).thenReturn(dto(2L));
 
-        PaymentDTO result = service.create(input);
+        service.create(createRequest(10L));
 
-        assertNotNull(entity.getCreatedAt());
-        assertNotNull(entity.getUpdatedAt());
+        verify(paymentRepository).save(argThat(p ->
+                p.getAmount().compareTo(new BigDecimal("20.00")) == 0
+                        && p.getPaymentStatus() == PaymentStatus.PENDING
+                        && p.getParkingSession() == session
+                        && "REF-1".equals(p.getReference())));
+    }
+
+    @Test
+    void createShouldBeBornPaidWhenSessionAmountIsZero() {
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(closedSession("0.00")));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(i -> i.getArgument(0));
+        when(mapper.toDTO(any(Payment.class))).thenReturn(dto(2L));
+
+        service.create(createRequest(10L));
+
+        verify(paymentRepository).save(argThat(p ->
+                p.getPaymentStatus() == PaymentStatus.PAID && p.getPaymentDate() != null));
+    }
+
+    @Test
+    void createShouldRequireAParkingSession() {
+        assertThrows(IllegalArgumentException.class, () -> service.create(dto(null)));
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void createShouldFailWhenSessionIsMissing() {
+        when(sessionRepository.findById(10L)).thenReturn(Optional.empty());
+
+        assertThrows(ObjectNotFoundException.class, () -> service.create(createRequest(10L)));
+    }
+
+    @Test
+    void createShouldRejectASessionThatIsStillOpen() {
+        ParkingSession session = closedSession("20.00");
+        session.setStatus(SessionStatus.OPEN);
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+
+        assertThrows(IllegalStateException.class, () -> service.create(createRequest(10L)));
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void createShouldRejectASessionThatAlreadyHasAPayment() {
+        ParkingSession session = closedSession("20.00");
+        session.setPayment(new Payment());
+        when(sessionRepository.findById(10L)).thenReturn(Optional.of(session));
+
+        assertThrows(IllegalStateException.class, () -> service.create(createRequest(10L)));
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void payShouldMarkPendingPaymentAsPaid() {
+        Payment payment = pendingPayment();
+        stubFind(payment);
+
+        service.pay(3L, new PayRequestDTO(PaymentMethod.PIX, "TX-9"));
+
+        assertEquals(PaymentStatus.PAID, payment.getPaymentStatus());
+        assertEquals(PaymentMethod.PIX, payment.getPaymentMethod());
+        assertEquals("TX-9", payment.getReference());
+        assertNotNull(payment.getPaymentDate());
+    }
+
+    @Test
+    void payShouldNotPayTwice() {
+        Payment payment = pendingPayment();
+        payment.setPaymentStatus(PaymentStatus.PAID);
+        when(paymentRepository.findById(3L)).thenReturn(Optional.of(payment));
+
+        assertThrows(IllegalStateException.class,
+                () -> service.pay(3L, new PayRequestDTO(PaymentMethod.CASH, null)));
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void payShouldFailWhenMissing() {
+        when(paymentRepository.findById(3L)).thenReturn(Optional.empty());
+
+        assertThrows(ObjectNotFoundException.class,
+                () -> service.pay(3L, new PayRequestDTO(PaymentMethod.CASH, null)));
     }
 
     @Test
@@ -85,52 +195,64 @@ class PaymentServiceTest {
     }
 
     @Test
-    void updateShouldCloseTheSessionWhenPaymentBecomesPaid() {
-        ParkingSession session = new ParkingSession();
-        session.setStatus(SessionStatus.OPEN);
-        Payment entity = new Payment();
-        entity.setParkingSession(session);
-        entity.setPaymentStatus(PaymentStatus.PAID);
-        PaymentDTO input = dto(3L);
-        when(paymentRepository.findById(3L)).thenReturn(Optional.of(entity));
-        when(paymentRepository.save(entity)).thenReturn(entity);
-        when(mapper.toDTO(entity)).thenReturn(dto(3L));
+    void updateShouldNeverChangeTheAmount() {
+        Payment payment = pendingPayment();
+        stubFind(payment);
+        PaymentDTO input = new PaymentDTO(3L, null, new BigDecimal("1.00"), null, PaymentMethod.CASH,
+                null, "NEW-REF", null, null);
 
         service.update(input);
 
-        assertEquals(SessionStatus.CLOSED, session.getStatus());
-        assertNotNull(session.getExitTime());
-        verify(sessionRepository).save(session);
-        verify(mapper).updateEntityFromDTO(input, entity);
+        assertEquals(new BigDecimal("20.00"), payment.getAmount());
+        assertEquals(PaymentMethod.CASH, payment.getPaymentMethod());
+        assertEquals("NEW-REF", payment.getReference());
     }
 
     @Test
-    void updateShouldLeaveTheSessionAloneWhenPaymentIsNotPaid() {
-        ParkingSession session = new ParkingSession();
-        session.setStatus(SessionStatus.OPEN);
-        Payment entity = new Payment();
-        entity.setParkingSession(session);
-        entity.setPaymentStatus(PaymentStatus.PENDING);
-        when(paymentRepository.findById(3L)).thenReturn(Optional.of(entity));
-        when(paymentRepository.save(entity)).thenReturn(entity);
-        when(mapper.toDTO(entity)).thenReturn(dto(3L));
+    void updateToPaidShouldRequireAPaymentMethod() {
+        Payment payment = pendingPayment();
+        when(paymentRepository.findById(3L)).thenReturn(Optional.of(payment));
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, PaymentStatus.PAID, null, null, null);
 
-        service.update(dto(3L));
-
-        assertEquals(SessionStatus.OPEN, session.getStatus());
-        verify(sessionRepository, never()).save(any());
+        assertThrows(IllegalArgumentException.class, () -> service.update(input));
+        assertEquals(PaymentStatus.PENDING, payment.getPaymentStatus());
     }
 
     @Test
-    void updateShouldSkipSessionHandlingWhenPaymentHasNoSession() {
-        Payment entity = new Payment();
-        entity.setPaymentStatus(PaymentStatus.PAID);
-        when(paymentRepository.findById(3L)).thenReturn(Optional.of(entity));
-        when(paymentRepository.save(entity)).thenReturn(entity);
-        when(mapper.toDTO(entity)).thenReturn(dto(3L));
+    void updateShouldFollowTheStatusRules() {
+        Payment payment = pendingPayment();
+        payment.setPaymentStatus(PaymentStatus.CANCELLED);
+        when(paymentRepository.findById(3L)).thenReturn(Optional.of(payment));
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, PaymentStatus.PENDING, null, null, null);
 
-        service.update(dto(3L));
+        assertThrows(IllegalStateException.class, () -> service.update(input));
+        verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void updateShouldRefundAPaidPayment() {
+        Payment payment = pendingPayment();
+        payment.setPaymentStatus(PaymentStatus.PAID);
+        stubFind(payment);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, null, PaymentStatus.REFUNDED, null, null, null);
+
+        service.update(input);
+
+        assertEquals(PaymentStatus.REFUNDED, payment.getPaymentStatus());
+    }
+
+    @Test
+    void updateShouldNotTouchTheSession() {
+        ParkingSession session = closedSession("20.00");
+        Payment payment = pendingPayment();
+        payment.setParkingSession(session);
+        stubFind(payment);
+        PaymentDTO input = new PaymentDTO(3L, null, null, null, PaymentMethod.CASH, PaymentStatus.PAID,
+                null, null, null);
+
+        service.update(input);
 
         verify(sessionRepository, never()).save(any());
+        assertNull(session.getExitTime());
     }
 }

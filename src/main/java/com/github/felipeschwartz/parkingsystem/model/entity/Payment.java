@@ -26,9 +26,11 @@ public class Payment {
     @Column(name = "payment_date")
     private LocalDateTime paymentDate;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "payment_method")
     private PaymentMethod paymentMethod;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "payment_status")
     private PaymentStatus paymentStatus;
 
@@ -56,6 +58,23 @@ public class Payment {
         this.reference = reference;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+    }
+
+    /**
+     * Builds the payment owed for a closed session. A zero amount (e.g. subscribers) needs no
+     * money to change hands, so it is born PAID; anything else starts PENDING.
+     */
+    public static Payment forSession(ParkingSession session, BigDecimal amount) {
+        Payment payment = new Payment();
+        payment.setParkingSession(session);
+        payment.setAmount(amount);
+        if (amount.signum() == 0) {
+            payment.setPaymentStatus(PaymentStatus.PAID);
+            payment.setPaymentDate(LocalDateTime.now());
+        } else {
+            payment.setPaymentStatus(PaymentStatus.PENDING);
+        }
+        return payment;
     }
 
     public Long getId() {

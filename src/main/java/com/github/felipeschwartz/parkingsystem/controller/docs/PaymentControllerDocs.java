@@ -3,6 +3,7 @@ package com.github.felipeschwartz.parkingsystem.controller.docs;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.github.felipeschwartz.parkingsystem.model.dto.PagedResponse;
 import org.springframework.hateoas.EntityModel;
+import com.github.felipeschwartz.parkingsystem.model.dto.PayRequestDTO;
 import com.github.felipeschwartz.parkingsystem.model.dto.PaymentDTO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -108,4 +109,23 @@ public interface PaymentControllerDocs {
             }
     )
     EntityModel<PaymentDTO> update(@RequestBody @Valid PaymentDTO updatedPayment);
+
+    @Operation(
+            summary = "Pays a pending payment",
+            description = "Marks a PENDING payment as PAID with the given payment method. Any other status returns 409.",
+            tags = {"Payment"},
+            responses = {
+                    @ApiResponse(
+                            description = "Success",
+                            responseCode = "200",
+                            content = @Content(schema = @Schema(implementation = PaymentDTO.class))
+                    ),
+                    @ApiResponse(description = "Bad Request", responseCode = "400", content = @Content),
+                    @ApiResponse(description = "Unauthorized", responseCode = "401", content = @Content),
+                    @ApiResponse(description = "Not found", responseCode = "404", content = @Content),
+                    @ApiResponse(description = "Payment is not PENDING", responseCode = "409", content = @Content),
+                    @ApiResponse(description = "Internal Server Error", responseCode = "500", content = @Content)
+            }
+    )
+    EntityModel<PaymentDTO> pay(@PathVariable Long id, @RequestBody @Valid PayRequestDTO request);
 }

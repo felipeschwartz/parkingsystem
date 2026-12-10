@@ -6,6 +6,7 @@ import com.github.felipeschwartz.parkingsystem.model.dto.ParkingSessionDTO;
 import com.github.felipeschwartz.parkingsystem.model.entity.HourlyRate;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSession;
 import com.github.felipeschwartz.parkingsystem.model.entity.ParkingSpace;
+import com.github.felipeschwartz.parkingsystem.model.entity.Payment;
 import com.github.felipeschwartz.parkingsystem.model.entity.Vehicle;
 import com.github.felipeschwartz.parkingsystem.model.enums.SessionStatus;
 import com.github.felipeschwartz.parkingsystem.model.enums.SpaceStatus;
@@ -103,6 +104,10 @@ public class ParkingSessionService {
 
         BigDecimal amount = calculateAmountFor(session);
         session.setAmountCharged(amount);
+
+        if (session.getPayment() == null) {
+            session.setPayment(Payment.forSession(session, amount));
+        }
 
         ParkingSpace space = session.getParkingSpace();
         if (space != null) {
